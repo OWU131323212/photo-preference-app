@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>写真の好み推定プロトタイプ</title>
+<!-- グラフ用にChart.jsをCDNから読み込む -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 20px 16px;
+    background: #fafafa;
+    color: #333;
+    line-height: 1.6;
+  }
+  h1 { font-size: 1.4rem; }
+  h2 { font-size: 1.2rem; margin-top: 32px; }
+  .screen { display: none; }
+  .box {
+    background: #fff;
+    border-left: 4px solid #4a90d9;
+    padding: 12px 16px;
+    margin: 16px 0;
+    border-radius: 0 8px 8px 0;
+  }
+  .box.eval { border-left-color: #e08a2c; }
+  .note { font-size: 0.85rem; color: #777; }
+  button.primary {
+    padding: 10px 24px;
+    font-size: 1rem;
+    border: none;
+    border-radius: 6px;
+    background: #4a90d9;
+    color: #fff;
+    cursor: pointer;
+  }
+  /* 説明画面 */
+  .hero { text-align: center; padding: 12px 0 24px; }
+  .hero h2 { font-size: 2rem; line-height: 1.4; margin: 0 0 8px; text-wrap: balance; }
+  .hero p { margin: 0; color: #666; }
+  .flow { display: grid; grid-template-columns: 1fr 24px 1fr 24px 1fr; align-items: center; }
+  .flow-arrow { justify-self: center; width: 10px; height: 10px; border: solid #aaa; border-width: 3px 3px 0 0; transform: rotate(45deg); }
+  .step { align-self: stretch; background: #fff; border-radius: 14px; padding: 20px 16px; text-align: center; border: 1px solid #e6e6e6; --c: #2f6db5; }
+  .step.eval { --c: #b8661a; }
+  .step.answer { --c: #24804a; }
+  .step h3 { margin: 0 0 14px; font-size: 1.1rem; color: var(--c); }
+  .step p { margin: 12px 0 0; font-size: 0.92rem; }
+  .step .count { font-weight: bold; font-size: 1.05rem; margin-top: 14px; }
+  .art { height: 112px; display: flex; align-items: center; justify-content: center; gap: 12px; }
+  .tiles { display: grid; gap: 6px; }
+  .tile { position: relative; width: 48px; height: 36px; border-radius: 5px; background: #e3e6ea; }
+  .tile svg { width: 100%; height: 100%; display: block; }
+  .tile.picked { outline: 3px solid var(--c); outline-offset: 1px; }
+  .tile.picked::after {
+    content: "♥"; position: absolute; right: -9px; top: -11px; width: 20px; height: 20px;
+    border-radius: 50%; background: var(--c); color: #fff; font-size: 12px; line-height: 20px;
+  }
+  .guess { width: 76px; padding: 8px 4px; border-radius: 10px; background: #fdf0e2; color: var(--c); font-size: 0.75rem; font-weight: bold; line-height: 1.5; }
+  .match { width: 78px; font-size: 0.75rem; font-weight: bold; }
+  .match .tile { width: 72px; height: 54px; margin: 0 auto 6px; }
+  .match-mark { font-size: 1.6rem; font-weight: bold; color: var(--c); }
+  .tip { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 20px 0; padding: 14px 16px; background: #eaf1f9; border-radius: 14px; }
+  .tip svg { flex: none; width: 40px; height: 40px; }
+  .tip p { margin: 0; }
+  .start { text-align: center; }
+  .start button.primary { padding: 14px 56px; font-size: 1.15rem; font-weight: bold; border-radius: 999px; background: #2f6db5; }
+  .start button.primary:hover { background: #245a98; }
+  .start button.primary:focus-visible { outline: 3px solid #9cc3ec; outline-offset: 3px; }
+  details.more { margin: 24px auto 0; max-width: 640px; font-size: 0.85rem; color: #666; }
+  details.more summary { cursor: pointer; text-align: center; }
+  @media (max-width: 760px) {
+    .hero h2 { font-size: 1.5rem; }
+    .flow { grid-template-columns: 1fr; gap: 12px; }
+    .flow-arrow { transform: rotate(135deg); }
+  }
+  /* 進捗表示 */
+  #phase-label { font-weight: bold; font-size: 1.1rem; }
+  #phase-label.train { color: #2f6db5; }
+  #phase-label.eval { color: #b8661a; }
+  #bar { height: 6px; background: #e5e5e5; border-radius: 3px; margin: 8px 0 12px; }
+  #bar div { height: 100%; background: #4a90d9; border-radius: 3px; transition: width 0.2s; }
+  /* 写真グリッド(学習:3列、評価:4列) */
+  #grid { display: grid; gap: 12px; }
+  #grid.cols3 { grid-template-columns: repeat(3, 1fr); }
+  #grid.cols4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 600px) {
+    #grid.cols3, #grid.cols4 { grid-template-columns: repeat(2, 1fr); }
+  }
+  #grid figure, .q-grid figure { margin: 0; }
+  #grid img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 3px solid transparent;
+    transition: transform 0.1s, border-color 0.1s;
+  }
+  #grid img:hover { transform: scale(1.03); border-color: #4a90d9; }
+  /* Unsplash撮影者クレジット */
+  .credit {
+    font-size: 0.7rem;
+    color: #888;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .credit a { color: inherit; }
+  /* 結果画面 */
+  #headline { font-size: 1.15rem; }
+  #headline strong { font-size: 1.6rem; color: #2f6db5; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #eee; text-align: left; font-size: 0.95rem; }
+  td.bar-cell { width: 40%; }
+  .hbar { height: 14px; background: #4a90d9; border-radius: 3px; }
+  .hbar.random { background: #bbb; }
+  tr.main td { font-weight: bold; }
+  .chart-wrap { position: relative; height: 300px; background: #fff; padding: 8px; border-radius: 8px; }
+  .radar-wrap { max-width: 420px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 8px; }
+  /* 答え合わせ */
+  .question { background: #fff; padding: 10px 12px; margin: 12px 0; border-radius: 8px; }
+  .question .q-title { font-weight: bold; margin-bottom: 6px; }
+  .q-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .q-grid img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 4px solid transparent;
+    box-sizing: border-box;
+  }
+  .q-grid img.chosen { border-color: #2e9e5b; }
+  .q-grid img.predicted { outline: 3px dashed #e08a2c; outline-offset: -10px; }
+  .tags { font-size: 0.75rem; min-height: 1.2em; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 4px; margin-right: 4px; color: #fff; }
+  .tag.you { background: #2e9e5b; }
+  .tag.ai { background: #e08a2c; }
+  .model-marks { font-size: 0.8rem; color: #666; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<h1>写真の好み推定プロトタイプ</h1>
+
+<!-- 説明画面 -->
+<div id="intro" class="screen">
+  <div class="hero">
+    <h2>AIは、あなたの好みを当てられる？</h2>
+    <p>好きな写真を選んでいくだけ。AIがあなたの好みを推定します。</p>
+  </div>
+
+  <div class="flow">
+    <section class="step">
+      <h3>1. 学習</h3>
+      <div class="art" aria-hidden="true"><div class="tiles" id="art-train"></div></div>
+      <div class="count" id="intro-train"></div>
+      <p>いちばん好きな写真を選ぶと、AIが好みを学習します。</p>
+    </section>
+    <div class="flow-arrow" aria-hidden="true"></div>
+    <section class="step eval">
+      <h3>2. 評価</h3>
+      <div class="art" aria-hidden="true">
+        <div class="tiles" id="art-eval"></div>
+        <div class="guess">AIは先に<br>予想ずみ</div>
+      </div>
+      <div class="count" id="intro-eval"></div>
+      <p>別の写真で、同じように好きなものを選びます。</p>
+    </section>
+    <div class="flow-arrow" aria-hidden="true"></div>
+    <section class="step answer">
+      <h3>3. 答え合わせ</h3>
+      <div class="art" aria-hidden="true">
+        <div class="match"><div class="tile" data-art></div>あなた</div>
+        <div class="match-mark">＝？</div>
+        <div class="match"><div class="tile" data-art></div>AIの予想</div>
+      </div>
+      <div class="count">結果を表示</div>
+      <p>AIが何問当てたかと、あなたの好みの傾向がわかります。</p>
+    </section>
+  </div>
+
+  <div class="tip" id="intro-tip">
+    <svg viewBox="0 0 40 40" fill="none" stroke="#2f6db5" stroke-width="3" aria-hidden="true">
+      <path d="M3 20C10 9 30 9 37 20C30 31 10 31 3 20Z"/><circle cx="20" cy="20" r="5" fill="#2f6db5"/>
+    </svg>
+    <p><b>写っているものではなく、色・光・構図などの「見た目」で選んでください。</b></p>
+  </div>
+
+  <div class="start"><button class="primary" onclick="startTrials()">はじめる</button></div>
+
+  <details class="more">
+    <summary>くわしい仕組み</summary>
+    <p>学習用と評価用の写真は別々に分けてあります。評価ステップの選択はAIの学習に使いません。</p>
+    <p id="intro-genre"></p>
+    <p id="intro-method"></p>
+  </details>
+</div>
+
+<!-- 質問画面 -->
+<div id="trial" class="screen">
+  <div id="phase-label"></div>
+  <div id="bar"><div></div></div>
+  <p id="instruction"></p>
+  <div id="grid"></div>
+</div>
+
+<!-- 結果画面 -->
+<div id="result" class="screen">
+  <h2 style="margin-top:0">結果：AIはあなたの選択を当てられたか</h2>
+  <div class="box" id="headline"></div>
+
+  <h2>あなたの好みの傾向</h2>
+  <div class="box" id="summary"></div>
+  <div class="radar-wrap"><canvas id="radar"></canvas></div>
+  <p class="note">
+    <span id="radar-label"></span>のモデルが推定したあなたの好みを、10個の言葉に置き換えて表示しています。
+    外側（＋）ほど「その特徴を持つ写真を好む」、内側（−）ほど「避ける」傾向です。
+    このチャート自体が正しいかは確かめられないため、推定の精度は上の的中率で確かめています。
+  </p>
+
+  <h2>モデルごとの的中率</h2>
+  <p class="note">どのモデルも同じ選択データで学習しています。違うのは写真の特徴の表し方だけです。
+    学習ステップの質問の出し方：<span id="result-method"></span></p>
+  <table id="rate-table"></table>
+
+  <h2>学習の質問回数と的中率</h2>
+  <p class="note">学習ステップの質問を1回だけ使った場合、2回使った場合…と増やしたときの的中率です。少ない質問で当たるほど、ユーザーの負担が小さいことになります。</p>
+  <div class="chart-wrap"><canvas id="curve"></canvas></div>
+
+  <h2>答え合わせ</h2>
+  <p class="note">
+    <span class="tag you">あなた</span>実際に選んだ写真
+    <span class="tag ai">AI予想</span><span id="main-label"></span>のモデルの予想
+  </p>
+  <div id="questions"></div>
+
+
+  <p class="note" style="margin-top:24px">※この結果は results/ フォルダに保存されました。</p>
+  <button class="primary" onclick="location.reload()">もう一度やる</button>
+</div>
+
+<script>
+let sessionId = null;
+let info = null;   // セッション開始時に受け取る設定(質問数など)
+
+function show(id) {
+  for (const el of document.querySelectorAll(".screen")) el.style.display = "none";
+  document.getElementById(id).style.display = "block";
+}
+
+// ---- 説明画面の図(枚数は実際の設定に合わせる) ----
+const TILE_ART = `<svg viewBox="0 0 48 36"><circle cx="35" cy="10" r="4" fill="#fff"/><path d="M4 31L17 14L26 25L32 19L44 31Z" fill="#aab2bd"/></svg>`;
+
+function drawIntroTiles(id, count, cols, picked) {
+  const wrap = document.getElementById(id);
+  wrap.style.gridTemplateColumns = `repeat(${cols}, auto)`;
+  wrap.innerHTML = Array.from({ length: count }, (_, i) =>
+    `<div class="tile${i === picked ? " picked" : ""}">${TILE_ART}</div>`).join("");
+}
+
+// ---- セッション開始 → 説明画面 ----
+async function init() {
+  const res = await fetch("/session/start", { method: "POST" });
+  info = await res.json();
+  sessionId = info.session_id;
+  document.getElementById("intro-train").textContent =
+    `${info.n_train_choices}枚から1枚 × ${info.n_train_trials}回`;
+  document.getElementById("intro-eval").textContent =
+    `${info.n_eval_choices}枚から1枚 × ${info.n_eval_trials}回`;
+  document.getElementById("intro-genre").textContent = info.same_genre
+    ? "1回の質問に並ぶ写真は、すべて同じジャンル（風景・街並み・室内・静物のどれか）です。"
+    : "";
+  document.getElementById("intro-tip").style.display = info.same_genre ? "" : "none";
+  drawIntroTiles("art-train", info.n_train_choices, 3, 1);
+  drawIntroTiles("art-eval", info.n_eval_choices, 2, 2);
+  for (const el of document.querySelectorAll("[data-art]")) el.innerHTML = TILE_ART;
+  document.getElementById("intro-method").textContent = info.question_method === "適応的な質問選択"
+    ? "質問の出し方：適応的な質問選択（それまでの回答をもとに、あなたの好みを一番絞り込める写真をAIが選んで出します）"
+    : `質問の出し方：${info.question_method}`;
+  show("intro");
+}
+
+async function startTrials() {
+  show("trial");
+  await loadTrial();
+}
+
+// ---- 次の質問を取得して表示 ----
+async function loadTrial() {
+  const res = await fetch(`/trial?session_id=${sessionId}`);
+  const data = await res.json();
+  if (data.phase === "done") return showResult();
+
+  const isTrain = data.phase === "train";
+  const total = isTrain ? info.n_train_trials : info.n_eval_trials;
+  const label = document.getElementById("phase-label");
+  label.className = data.phase;
+  label.textContent = isTrain
+    ? `ステップ1：学習（${data.index + 1} / ${total}）`
+    : `ステップ2：評価（${data.index + 1} / ${total}）`;
+  const done = isTrain ? data.index : info.n_train_trials + data.index;
+  document.querySelector("#bar div").style.width =
+    `${done / (info.n_train_trials + info.n_eval_trials) * 100}%`;
+  document.getElementById("instruction").textContent = isTrain
+    ? "いちばん「好き」だと感じる写真を1枚クリックしてください"
+    : "いちばん「好き」だと感じる写真を1枚クリックしてください（AIはすでに予想を済ませています）";
+
+  const grid = document.getElementById("grid");
+  grid.className = isTrain ? "cols3" : "cols4";
+  grid.innerHTML = "";
+  for (const img of data.images) {
+    const fig = document.createElement("figure");
+    const el = document.createElement("img");
+    el.src = img.url;
+    el.alt = img.filename;
+    el.onclick = () => choose(img.filename);
+    fig.appendChild(el);
+    if (img.credit) fig.appendChild(creditEl(img.credit));
+    grid.appendChild(fig);
+  }
+  grid.style.pointerEvents = "auto";
+}
+
+// ---- 写真がクリックされたとき: 選択を送信 ----
+async function choose(filename) {
+  document.getElementById("grid").style.pointerEvents = "none";  // 連打防止
+  await fetch("/choice", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, chosen: filename }),
+  });
+  await loadTrial();
+}
+
+// ---- 結果画面 ----
+async function showResult() {
+  show("result");
+  const res = await fetch(`/result?session_id=${sessionId}`);
+  const data = await res.json();
+  const labelOf = Object.fromEntries(data.models.map(m => [m.key, m.label]));
+  const main = data.main_model;
+  const pct = r => `${Math.round(r * 100)}%`;
+
+  // 見出し
+  document.getElementById("headline").innerHTML =
+    `${labelOf[main]}のモデルは、評価ステップ${data.n_eval}問のうち ` +
+    `<strong>${data.hits[main]}問</strong> を当てました（的中率 ${pct(data.hit_rate[main])}）。<br>` +
+    `<span class="note">でたらめに選んだ場合の的中率は ${pct(data.random_rate)}（${data.n_eval_choices}枚から1枚）です。</span>`;
+
+  // 的中率の表
+  const rows = [
+    `<tr><th>モデル</th><th>的中数</th><th>的中率</th><th></th></tr>`,
+    `<tr><td>ランダム（比較用）</td><td>-</td><td>${pct(data.random_rate)}</td>` +
+      `<td class="bar-cell"><div class="hbar random" style="width:${data.random_rate * 100}%"></div></td></tr>`,
+  ];
+  for (const m of data.models) {
+    const kept = data.pca_kept[m.key];
+    const sub = kept !== undefined ? `<br><span class="note">元の情報の${pct(kept)}を保持</span>` : "";
+    rows.push(
+      `<tr class="${m.key === main ? "main" : ""}"><td>${m.label}${sub}</td>` +
+      `<td>${data.hits[m.key]} / ${data.n_eval}</td><td>${pct(data.hit_rate[m.key])}</td>` +
+      `<td class="bar-cell"><div class="hbar" style="width:${data.hit_rate[m.key] * 100}%"></div></td></tr>`);
+  }
+  document.getElementById("rate-table").innerHTML = rows.join("");
+
+  document.getElementById("result-method").textContent =
+    data.question_method === "適応的な質問選択" ? `適応的な質問選択（${labelOf[main]}のモデルの推定をもとに選択）` : data.question_method;
+  drawCurve(data, labelOf);
+  drawQuestions(data, labelOf);
+  document.getElementById("radar-label").textContent = labelOf[main];
+  document.getElementById("summary").textContent = buildSummary(data.attributes, data.radar);
+  drawRadar(data.attributes, data.radar);
+}
+
+// ---- 学習回数ごとの的中率グラフ ----
+function drawCurve(data, labelOf) {
+  const colors = ["#999999", "#7fb3e6", "#2f6db5", "#173a66"];
+  const nTrain = Object.values(data.curve)[0].length;
+  const labels = Array.from({ length: nTrain }, (_, i) => `${i + 1}回`);
+  const datasets = data.models.map((m, i) => ({
+    label: m.label,
+    data: data.curve[m.key].map(r => r * 100),
+    borderColor: colors[i % colors.length],
+    backgroundColor: colors[i % colors.length],
+    borderWidth: m.key === data.main_model ? 3 : 2,
+    tension: 0.2,
+  }));
+  datasets.push({
+    label: "ランダム",
+    data: labels.map(() => data.random_rate * 100),
+    borderColor: "#cc4444",
+    borderDash: [6, 4],
+    pointRadius: 0,
+    borderWidth: 1.5,
+  });
+  new Chart(document.getElementById("curve"), {
+    type: "line",
+    data: { labels, datasets },
+    options: {
+      maintainAspectRatio: false,
+      scales: {
+        y: { min: 0, max: 100, title: { display: true, text: "的中率（%）" } },
+        x: { title: { display: true, text: "学習に使った質問の回数" } },
+      },
+    },
+  });
+}
+
+// ---- 答え合わせ(評価ステップの各問) ----
+function drawQuestions(data, labelOf) {
+  const main = data.main_model;
+  document.getElementById("main-label").textContent = labelOf[main];
+  const wrap = document.getElementById("questions");
+  wrap.innerHTML = "";
+  data.questions.forEach((q, i) => {
+    const hit = q.predictions[main] === q.chosen;
+    const div = document.createElement("div");
+    div.className = "question";
+    div.innerHTML = `<div class="q-title">第${i + 1}問　${hit ? "⭕ 的中" : "❌ はずれ"}</div>`;
+    const grid = document.createElement("div");
+    grid.className = "q-grid";
+    for (const img of q.images) {
+      const fig = document.createElement("figure");
+      const el = document.createElement("img");
+      el.src = img.url;
+      el.alt = img.filename;
+      if (img.filename === q.chosen) el.classList.add("chosen");
+      if (img.filename === q.predictions[main]) el.classList.add("predicted");
+      const tags = document.createElement("div");
+      tags.className = "tags";
+      if (img.filename === q.chosen) tags.innerHTML += `<span class="tag you">あなた</span>`;
+      if (img.filename === q.predictions[main]) tags.innerHTML += `<span class="tag ai">AI予想</span>`;
+      fig.append(el, tags);
+      grid.appendChild(fig);
+    }
+    div.appendChild(grid);
+    const marks = data.models
+      .map(m => `${m.label} ${q.predictions[m.key] === q.chosen ? "⭕" : "❌"}`)
+      .join("　");
+    div.insertAdjacentHTML("beforeend", `<div class="model-marks">各モデル：${marks}</div>`);
+    wrap.appendChild(div);
+  });
+}
+
+// ---- 「Photo by 撮影者 / Unsplash」のクレジット要素を作る ----
+function creditEl(credit) {
+  const div = document.createElement("div");
+  div.className = "credit";
+  const link = (href, text) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = text;
+    return a;
+  };
+  div.append("Photo by ", link(credit.profile, credit.name), " / ",
+             link("https://unsplash.com/?utm_source=photo_preference_prototype&utm_medium=referral", "Unsplash"));
+  return div;
+}
+
+// ---- レーダーチャートの描画(Chart.js) ----
+function drawRadar(attributes, weights) {
+  const m = Math.max(...weights.map(Math.abs)) * 1.2 || 1;
+  new Chart(document.getElementById("radar"), {
+    type: "radar",
+    data: {
+      labels: attributes,
+      datasets: [{
+        label: "好みの傾向",
+        data: weights,
+        fill: true,
+        backgroundColor: "rgba(74, 144, 217, 0.25)",
+        borderColor: "rgba(74, 144, 217, 1)",
+        pointBackgroundColor: "rgba(74, 144, 217, 1)",
+      }],
+    },
+    // 値は相関係数(-1〜1)なので、0を中心に対称なスケールにする
+    options: { scales: { r: { suggestedMin: -m, suggestedMax: m } } },
+  });
+}
+
+// ---- 値の絶対値上位3属性から説明文を作る ----
+function buildSummary(attributes, values) {
+  const ranked = attributes
+    .map((name, i) => ({ name, v: values[i] }))
+    .sort((a, b) => Math.abs(b.v) - Math.abs(a.v))
+    .slice(0, 3);
+  const likes = ranked.filter(r => r.v > 0).map(r => `『${r.name}』`);
+  const dislikes = ranked.filter(r => r.v < 0).map(r => `『${r.name}』`);
+  let text = "あなたは";
+  if (likes.length > 0) text += `${likes.join("")}な写真を好み`;
+  if (dislikes.length > 0) text += `${likes.length > 0 ? "、" : ""}${dislikes.join("")}な写真を避ける`;
+  return text + "傾向があります。";
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+/*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/server.py
+!/precompute.py
+!/fetch_unsplash.py
+!/simulate.py
+!/gpt_evaluator.py
+!/features.json
+!/pixel_features.json
+!/photos.json
+!/credits.json
+!/static/
+!/images/
+!/docs/
