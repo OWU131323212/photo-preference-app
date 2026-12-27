@@ -342,6 +342,7 @@ async function choose(filename) {
 
 // ---- 結果画面 ----
 async function showResult() {
+  document.getElementById("headline").textContent = "結果を計算しています…";
   show("result");
   const res = await fetch(`/result?session_id=${sessionId}`);
   const data = await res.json();
