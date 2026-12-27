@@ -2,6 +2,8 @@
 !/.gitignore
 !/README.md
 !/requirements.txt
+!/requirements-server.txt
+!/render.yaml
 !/server.py
 !/precompute.py
 !/fetch_unsplash.py

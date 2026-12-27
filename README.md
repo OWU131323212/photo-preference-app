@@ -70,7 +70,7 @@ python precompute.py
    - 学習の質問回数(1〜5回)と的中率のグラフ
    - 答え合わせ(各問のあなたの選択とAIの予想)
    - 推定した好みの傾向を10属性で表したレーダーチャート(的中率の計算には使わない)
-4. 回答データと結果は `results/` に保存される(手元のPCの中だけに保存され、外部には送信されません)
+4. 回答データと結果は、アプリを動かしているPCの `results/` に保存される(環境変数 `SAVE_RESULTS=0` を付けて起動すると保存しない)
 
 ## ファイル構成
 
@@ -80,6 +80,8 @@ precompute.py      # 前処理: CLIP → 10属性スコア・PCA特徴・学習/
 server.py          # FastAPIバックエンド(推定と評価)
 simulate.py        # 評価者シミュレーション(仮想の被験者で何百回も試し、モデルを比較) → simulation/
 gpt_evaluator.py   # GPTに写真を選ばせてモデルを比較(環境変数 OPENAI_API_KEY が必要、利用料がかかる) → simulation/
+requirements-server.txt  # アプリの実行だけに必要なパッケージ
+render.yaml        # Renderで公開するための設定
 static/index.html  # フロントエンド(1ページ、ビルド不要)
 images/            # 画像フォルダ
 results/           # セッションごとの回答・結果(自動で作成)

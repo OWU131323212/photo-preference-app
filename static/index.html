@@ -239,7 +239,7 @@
   <div id="questions"></div>
 
 
-  <p class="note" style="margin-top:24px">※この結果は results/ フォルダに保存されました。</p>
+  <p class="note" id="save-note" style="margin-top:24px"></p>
   <button class="primary" onclick="location.reload()">もう一度やる</button>
 </div>
 
@@ -292,6 +292,10 @@ async function startTrials() {
 // ---- 次の質問を取得して表示 ----
 async function loadTrial() {
   const res = await fetch(`/trial?session_id=${sessionId}`);
+  if (!res.ok) {  // サーバーの再起動などでセッションが消えた場合
+    alert("接続が切れたため、最初からやり直してください。");
+    return location.reload();
+  }
   const data = await res.json();
   if (data.phase === "done") return showResult();
 
@@ -344,6 +348,10 @@ async function showResult() {
   const labelOf = Object.fromEntries(data.models.map(m => [m.key, m.label]));
   const main = data.main_model;
   const pct = r => `${Math.round(r * 100)}%`;
+
+  document.getElementById("save-note").textContent = data.saved === false
+    ? "※この体験版では、回答と結果は保存されません。"
+    : "※この結果は results/ フォルダに保存されました。";
 
   // 見出し
   document.getElementById("headline").innerHTML =

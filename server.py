@@ -18,7 +18,7 @@
 - POST /session/start : セッション開始
 - GET  /trial         : 次の質問(提示する写真)を返す
 - POST /choice        : 選択を記録
-- GET  /result        : 的中率などの結果を返し、results/ に保存
+- GET  /result        : 的中率などの結果を返し、results/ に保存(SAVE_RESULTS=0 なら保存しない)
 - /images/            : 画像の静的配信
 - /                   : フロントエンド(static/index.html)の配信
 
@@ -100,6 +100,10 @@ if N_EVAL_TRIALS == 0:
     raise RuntimeError("評価用の写真が足りません。写真を増やして python precompute.py を再実行してください")
 
 app = FastAPI(title="写真の好み推定プロトタイプ")
+
+# 環境変数 SAVE_RESULTS=0 のとき、回答と結果をファイルに保存しない
+SAVE_RESULTS = os.environ.get("SAVE_RESULTS", "1") != "0"
+MAX_SESSIONS = 500  # メモリに残すセッション数の上限(超えたら古いものから消す)
 
 # セッションデータ(メモリ上の辞書。DBは使わない)
 sessions: dict[str, dict] = {}
@@ -243,6 +247,8 @@ class ChoiceRequest(BaseModel):
 @app.post("/session/start")
 def start_session():
     """新しいセッションを開始して session_id を返す"""
+    while len(sessions) >= MAX_SESSIONS:
+        sessions.pop(next(iter(sessions)), None)
     session_id = str(uuid.uuid4())
     sessions[session_id] = {
         "train": [],     # [(提示した写真リスト, 選ばれた写真), ...]
@@ -341,6 +347,7 @@ def get_result(session_id: str):
     result = {
         "models": [{"key": k, "label": label} for k, (label, _) in MODELS.items()],
         "main_model": MAIN_MODEL,
+        "saved": SAVE_RESULTS,
         "question_method": QUESTION_METHOD_LABELS[QUESTION_METHOD],
         "hit_rate": {k: c[-1] for k, c in curve.items()},
         "hits": {k: round(c[-1] * len(evals)) for k, c in curve.items()},
@@ -355,20 +362,21 @@ def get_result(session_id: str):
     }
 
     # 回答と結果をファイルに保存
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    stamp = sess["started"].replace(":", "").replace("-", "")
-    with open(os.path.join(RESULTS_DIR, f"session_{stamp}_{session_id[:8]}.json"), "w", encoding="utf-8") as f:
-        json.dump({
-            "session_id": session_id,
-            "started": sess["started"],
-            "question_method": QUESTION_METHOD,
-            "question_model": MAIN_MODEL,
-            "same_genre": SAME_GENRE_QUESTION,
-            "train": [{"shown": s, "chosen": c} for s, c in train],
-            "eval": [{"shown": s, "chosen": c} for s, c in evals],
-            "hit_rate": result["hit_rate"],
-            "curve": curve,
-        }, f, ensure_ascii=False, indent=2)
+    if SAVE_RESULTS:
+        os.makedirs(RESULTS_DIR, exist_ok=True)
+        stamp = sess["started"].replace(":", "").replace("-", "")
+        with open(os.path.join(RESULTS_DIR, f"session_{stamp}_{session_id[:8]}.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "session_id": session_id,
+                "started": sess["started"],
+                "question_method": QUESTION_METHOD,
+                "question_model": MAIN_MODEL,
+                "same_genre": SAME_GENRE_QUESTION,
+                "train": [{"shown": s, "chosen": c} for s, c in train],
+                "eval": [{"shown": s, "chosen": c} for s, c in evals],
+                "hit_rate": result["hit_rate"],
+                "curve": curve,
+            }, f, ensure_ascii=False, indent=2)
 
     return result
 
